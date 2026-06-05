@@ -48,6 +48,8 @@ def _convert_calib_pars_to_annual(calib_pars, dt):
 
 
 # %% Tanzania parameter blocks (folded in; previously pars_data.py in multi-country repos)
+# Marital ('m') and casual ('c') partnership probabilities by age, fitted to 2015-16
+# Tanzania DHS; ported from hpvsim_1dose. Rows: [age bins], [female], [male].
 def _tanzania_layer_probs():
     return dict(
         m=np.array([
@@ -83,6 +85,7 @@ _DEFAULT_MIXING = np.array([
 _MIXING = dict(m=_DEFAULT_MIXING, c=_DEFAULT_MIXING)
 _M_PARTNERS = dict(m=dict(dist='poisson1', par1=0.01), c=dict(dist='poisson1', par1=0.2))
 _F_PARTNERS = dict(m=dict(dist='poisson1', par1=0.01), c=dict(dist='poisson1', par1=0.2))
+# Initial (pre-epidemic) genotype split; HPVsim default assumption, ported from hpvsim_1dose.
 _INIT_GENOTYPE_DIST = dict(hpv16=0.4, hpv18=0.25, hi5=0.25, ohr=0.1)
 
 
@@ -111,6 +114,7 @@ def make_sim(calib=False, calib_pars=None, debug=0, debut_bias=None,
         f_partners=_F_PARTNERS,
         m_partners=_M_PARTNERS,
         init_hpv_dist=_INIT_GENOTYPE_DIST,
+        # Initial HPV prevalence by age bracket (epidemic seed); ported from hpvsim_1dose.
         init_hpv_prev={
             'age_brackets': np.array([12, 17, 24, 34, 44, 64, 80, 150]),
             'm': np.array([0.0, 0.25, 0.6, 0.25, 0.05, 0.01, 0.0005, 0]),
