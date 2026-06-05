@@ -1,0 +1,6 @@
+hpvsim==2.3.0
+sciris
+numpy
+pandas
+matplotlib
+pytest

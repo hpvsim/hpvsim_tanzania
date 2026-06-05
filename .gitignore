@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.sim
+*.obj
+!results/tanzania_pars.obj
+raw_results/*
+!raw_results/.gitkeep
+figures/*
+!figures/.gitkeep
+.DS_Store
