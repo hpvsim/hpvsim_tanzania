@@ -11,10 +11,12 @@ def set_font(size=None, font='Libertinus Sans'):
 
 def make_sb_data(dist_type='lognormal', debut_bias=None):
     """Sexual debut distribution for Tanzania, from DHS-fitted lognormal pars."""
+    import os
     if debut_bias is None:
         debut_bias = [0, 0]
-    sb_f = pd.read_csv(f'data/sb_pars_women_{dist_type}.csv')
-    sb_m = pd.read_csv(f'data/sb_pars_men_{dist_type}.csv')
+    here = os.path.dirname(os.path.abspath(__file__))
+    sb_f = pd.read_csv(os.path.join(here, f'data/sb_pars_women_{dist_type}.csv'))
+    sb_m = pd.read_csv(os.path.join(here, f'data/sb_pars_men_{dist_type}.csv'))
     rowf = sb_f.loc[sb_f['location'] == 'Tanzania'].iloc[0]
     rowm = sb_m.loc[sb_m['location'] == 'Tanzania'].iloc[0]
     return dict(
@@ -30,8 +32,10 @@ def make_datafiles():
     distribution). ``tanzania_cin3_types.csv`` is also available in data/ as an
     optional extra target for a future recalibration.
     """
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
     return [
-        'data/tanzania_cancer_cases.csv',
-        'data/tanzania_asr_cancer_incidence.csv',
-        'data/tanzania_cancer_types.csv',
+        os.path.join(here, 'data/tanzania_cancer_cases.csv'),
+        os.path.join(here, 'data/tanzania_asr_cancer_incidence.csv'),
+        os.path.join(here, 'data/tanzania_cancer_types.csv'),
     ]

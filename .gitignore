@@ -2,7 +2,10 @@ __pycache__/
 *.pyc
 *.sim
 *.obj
+# Two-tier calibration artifacts (shrunk goes to results/, full to raw_results/)
 !results/tanzania_pars.obj
+!results/tanzania_pars_all.obj
+!results/tanzania_calib.obj
 raw_results/*
 !raw_results/.gitkeep
 figures/*

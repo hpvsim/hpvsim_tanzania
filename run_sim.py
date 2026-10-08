@@ -1,7 +1,9 @@
 """
-Define the HPVsim simulation for Tanzania (hpvsim v2.3.0).
+Define the HPVsim simulation for Tanzania (hpvsim v3.2).
 
 Tanzania-specific parameters are inlined here (single-country repo convention).
+Partnership probabilities fit to 2015-16 Tanzania DHS; debut distribution
+from the DHS-fitted lognormal in data/sb_pars_women_lognormal.csv.
 """
 import os
 os.environ.update(
@@ -11,142 +13,91 @@ os.environ.update(
 
 import numpy as np
 import sciris as sc
+import starsim as ss
 import hpvsim as hpv
 
 import utils as ut
-import analyzers as an
+
 
 LOCATION = 'tanzania'
 
 
-# %% v2.3 compatibility helpers (layer_probs / cross-layer probs are annual in v2.3+)
-def _to_annual_prob(p, dt):
-    p = np.clip(p, 0, 1 - 1e-10)
-    return 1 - (1 - p) ** (1 / dt)
-
-
-def _layer_probs_to_annual(layer_probs, dt):
-    out = {}
-    for lkey, lp in layer_probs.items():
-        lp_new = np.asarray(lp).copy().astype(float)
-        for row in [1, 2]:
-            lp_new[row, :] = _to_annual_prob(lp_new[row, :], dt)
-        out[lkey] = lp_new
-    return out
-
-
-def _convert_calib_pars_to_annual(calib_pars, dt):
-    if calib_pars is None:
-        return calib_pars
-    out = dict(calib_pars)
-    for key in ('m_cross_layer', 'f_cross_layer'):
-        if key in out and out[key] is not None:
-            out[key] = float(_to_annual_prob(out[key], dt))
-    if 'layer_probs' in out and out['layer_probs'] is not None:
-        out['layer_probs'] = _layer_probs_to_annual(out['layer_probs'], dt)
-    return out
-
-
-# %% Tanzania parameter blocks (folded in; previously pars_data.py in multi-country repos)
-# Marital ('m') and casual ('c') partnership probabilities by age, fitted to 2015-16
-# Tanzania DHS; ported from hpvsim_1dose. Rows: [age bins], [female], [male].
+# Marital ('m') and casual ('c') partnership probabilities by age, fitted to
+# 2015-16 Tanzania DHS. Rows: [age bins], [female], [male].
 def _tanzania_layer_probs():
     return dict(
-        m=np.array([
+        marital=np.array([
             [0, 5, 10,   15,   20,   25,   30,   35,  40,   45,  50,  55,  60,  65,   70,   75],
             [0, 0, 0.01, 0.05, 0.10, 0.10, 0.10, 0.10, 0.1, 0.10, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2],
             [0, 0, 0.01, 0.05, 0.10, 0.10, 0.10, 0.10, 0.1, 0.25, 0.2, 0.1, 0.9, 0.1, 0.05, 0.01]]),
-        c=np.array([
+        casual=np.array([
             [0, 5, 10,   15,   20,   25,   30,   35,  40,   45,  50,  55,  60,  65,   70,   75],
             [0, 0, 0.01, 0.05, 0.10, 0.10, 0.10, 0.10, 0.2, 0.90, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2],
             [0, 0, 0.01, 0.05, 0.10, 0.10, 0.10, 0.10, 0.2, 0.95, 0.3, 0.3, 0.1, 0.1, 0.05, 0.01]]),
     )
 
 
-_DEFAULT_MIXING = np.array([
-    [0,  0, 0, 0, 0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [5,  0, 0, 0, 0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [10, 0, 0, 1, 0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [15, 0, 0, 1, 1, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [20, 0, 0, .5, 1, 1, .01, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [25, 0, 0, 0, .5, 1, 1, .01, 0,  0,  0,  0,  0,  0,  0,  0,  0],
-    [30, 0, 0, 0, 0, .5, 1, 1, .01, 0,  0,  0,  0,  0,  0,  0,  0],
-    [35, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0,  0,  0,  0,  0,  0],
-    [40, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0,  0,  0,  0,  0],
-    [45, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0,  0,  0,  0],
-    [50, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0,  0,  0],
-    [55, 0, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0,  0],
-    [60, 0, 0, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0,  0],
-    [65, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01, 0],
-    [70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1, .01],
-    [75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .1, .5, 1, 1],
-])
-
-_MIXING = dict(m=_DEFAULT_MIXING, c=_DEFAULT_MIXING)
-_M_PARTNERS = dict(m=dict(dist='poisson1', par1=0.01), c=dict(dist='poisson1', par1=0.2))
-_F_PARTNERS = dict(m=dict(dist='poisson1', par1=0.01), c=dict(dist='poisson1', par1=0.2))
 # Initial (pre-epidemic) genotype split; HPVsim default assumption, ported from hpvsim_1dose.
 _INIT_GENOTYPE_DIST = dict(hpv16=0.4, hpv18=0.25, hi5=0.25, ohr=0.1)
 
 
-# %% Simulation factory
-def make_sim(calib=False, calib_pars=None, debug=0, debut_bias=None,
-             interventions=None, analyzers=None, seed=1, end=None, datafile=None):
-    if end is None:
-        end = 2100
-    if calib:
-        end = 2020
+def network_pars(debut_bias=None):
+    """Tanzania-specific network pars to layer over ``hpv.NetworkPars`` defaults.
 
-    dt = [0.25, 1.0][debug]
-    layer_probs = _layer_probs_to_annual(_tanzania_layer_probs(), dt)
-
+    Debut draws its mean/std from utils.make_sb_data (DHS lognormal fit);
+    debut_bias shifts those means by [female, male] years for sensitivity work.
+    """
+    sb = ut.make_sb_data(debut_bias=debut_bias)
+    lp = _tanzania_layer_probs()
     pars = dict(
-        n_agents=[10e3, 1e3][debug],
-        dt=dt,
-        start=[1960, 1980][debug],
-        end=end,
-        network='default',
-        genotypes=[16, 18, 'hi5', 'ohr'],
-        location=LOCATION,
-        debut=ut.make_sb_data(debut_bias=debut_bias),
-        mixing=_MIXING,
-        layer_probs=layer_probs,
-        f_partners=_F_PARTNERS,
-        m_partners=_M_PARTNERS,
-        init_hpv_dist=_INIT_GENOTYPE_DIST,
-        # Initial HPV prevalence by age bracket (epidemic seed); ported from hpvsim_1dose.
-        init_hpv_prev={
-            'age_brackets': np.array([12, 17, 24, 34, 44, 64, 80, 150]),
-            'm': np.array([0.0, 0.25, 0.6, 0.25, 0.05, 0.01, 0.0005, 0]),
-            'f': np.array([0.0, 0.35, 0.7, 0.25, 0.05, 0.01, 0.0005, 0]),
-        },
-        ms_agent_ratio=100,
-        verbose=0.0,
+        debut_f=ss.lognorm_ex(mean=sb['f']['par1'], std=sb['f']['par2']),
+        debut_m=ss.lognorm_ex(mean=sb['m']['par1'], std=sb['m']['par2']),
+        m_partners_marital=0.01,
+        m_partners_casual=0.2,
+        f_partners_marital=0.01,
+        f_partners_casual=0.2,
+        layer_probs_marital=lp['marital'],
+        layer_probs_casual=lp['casual'],
     )
+    return pars
 
-    if calib_pars is not None:
-        calib_pars = _convert_calib_pars_to_annual(calib_pars, dt)
-        pars = sc.mergedicts(pars, calib_pars)
 
+def make_sim(pars=None, debug=0, n_agents=None, dt=None, start=None, stop=2100,
+             genotypes=None, ms_agent_ratio=100, debut_bias=None,
+             interventions=None, analyzers=None, seed=1, calib=False):
+    """Build the Tanzania sim."""
+    if n_agents is None:
+        n_agents = [10_000, 1_000][debug]
+    if dt is None:
+        dt = [0.25, 1.0][debug]
+    if start is None:
+        start = [1960, 1980][debug]
+    if genotypes is None:
+        genotypes = [16, 18, 'hi5', 'ohr']
     if calib:
-        analyzers = []
-    else:
-        analyzers = [an.cohort_cancers()] + sc.tolist(analyzers)
+        stop = 2020
+    pars = sc.mergedicts(network_pars(debut_bias=debut_bias), pars)
 
-    return hpv.Sim(pars=pars, interventions=interventions, analyzers=analyzers,
-                   datafile=datafile, rand_seed=seed)
+    sim = hpv.Sim(
+        location=LOCATION,
+        n_agents=n_agents,
+        dt=dt,
+        start=start,
+        stop=stop,
+        genotypes=genotypes,
+        init_hpv_dist=_INIT_GENOTYPE_DIST,
+        ms_agent_ratio=ms_agent_ratio,
+        interventions=interventions,
+        analyzers=analyzers,
+        rand_seed=seed,
+        pars=pars,
+    )
+    return sim
 
 
-def run_sim(calib_pars=None, interventions=None, analyzers=None, debug=0, seed=1,
-            verbose=0.2, debut_bias=None, do_save=True, end=2100, do_shrink=True):
-    if calib_pars is None:
-        calib_pars = sc.loadobj('results/tanzania_pars.obj')
-        calib_pars.pop('hiv_pars', None)
-    sim = make_sim(debug=debug, debut_bias=debut_bias, end=end,
-                   interventions=interventions, analyzers=analyzers, calib_pars=calib_pars)
-    sim['rand_seed'] = seed
+def run_sim(pars=None, seed=1, do_save=False, do_shrink=True, **kwargs):
+    sim = make_sim(pars=pars, seed=seed, **kwargs)
     sim.label = f'tanzania--{seed}'
-    sim['verbose'] = verbose
     sim.run()
     if do_shrink:
         sim.shrink()
@@ -157,6 +108,6 @@ def run_sim(calib_pars=None, interventions=None, analyzers=None, debug=0, seed=1
 
 if __name__ == '__main__':
     T = sc.timer()
-    sim = run_sim(end=2020, debug=0, do_save=False)
+    sim = run_sim(stop=2020)
     sim.plot()
     T.toc('Done')

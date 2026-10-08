@@ -1,149 +1,142 @@
 """
-Illustrative screen-&-treat scenarios for Tanzania (hpvsim v2.3.0).
+Tanzania Baseline vs WHO 90-70-90 scale-up scenarios (hpvsim v3.2).
 
-A generic example comparing a low-coverage VIA-based programme against a
-higher-coverage HPV-test-based programme. These coverages are illustrative,
-NOT a specific national plan — adjust to the question at hand.
+Mirrors the hpvsim_nigeria scenario structure:
+  - Routine HPV vaccination of girls 9-10 (begins 2025 ramp).
+  - Screening of women 30-50 (VIA- or HPV-test-based).
+  - Triage (colposcopy linkage) of screen-positives.
+  - Ablation / excision of precancer; radiation as cancer treatment.
+
+Baseline coverages reflect the status quo in Tanzania (resource-limited
+cervical cancer programme); WHO scenario hits the 90% vaccination, 70%
+screening, 90% treatment targets.
 """
 import numpy as np
-import pylab as pl
 import sciris as sc
+import starsim as ss
 import hpvsim as hpv
 import run_sim as rs
-import utils as ut
+
+HIST = 2020
+RAMP0, RAMP1 = 2025, 2030
+END_SIM = 2100
+YEARS = np.arange(HIST, END_SIM + 1)
+SCREEN_GAP_YEARS = 5
 
 
-def make_st(product='via', screen_coverage=0.15, treat_coverage=0.7, start_year=2020):
-    """Screen-&-treat cascade: screening -> triage -> ablation/excision/radiation."""
-    age_range = [30, 50]
-    span = (age_range[1] - age_range[0]) / 2
-    annual_screen_prob = 1 - (1 - screen_coverage) ** (1 / span)
+def _ramp(v0, v1, y0=RAMP0, y1=RAMP1):
+    """Coverage flat at v0 to y0, linear to v1 by y1, flat after (aligned to YEARS)."""
+    return np.interp(YEARS, [HIST, y0, y1, END_SIM], [v0, v0, v1, v1])
 
-    screen_eligible = lambda sim: np.isnan(sim.people.date_screened) | \
-        (sim.t > (sim.people.date_screened + 5 / sim['dt']))
+
+def _annual_screen_prob(cov):
+    """Convert target screening coverage of women 30-50 to a per-year screening
+    probability (denominator = half the 20-year age span). The 5-year re-screen
+    interval is enforced separately by the screening eligibility function."""
+    return 1 - (1 - np.asarray(cov)) ** (1 / ((50 - 30) / 2))
+
+
+def _not_recently_screened(sim, intv_name='screening', gap_years=SCREEN_GAP_YEARS):
+    """UIDs of alive people NOT screened in the last ``gap_years`` years.
+
+    v3 stores screening history on the intervention (``intv.screened`` +
+    ``intv.ti_screened``). Age filter (30-50) is applied by the screening
+    intervention itself via ``age_range``.
+    """
+    alive = sim.people.alive.uids
+    intv = sim.interventions.get(intv_name, None)
+    if intv is None:
+        return alive
+    screened_uids = ss.uids(intv.screened.uids)
+    if not len(screened_uids):
+        return alive
+    dt_year = sim.t.dt_year
+    ti_thresh = sim.ti - int(gap_years / dt_year)
+    ti_arr = np.asarray(intv.ti_screened[screened_uids])
+    recent = np.asarray(screened_uids)[ti_arr > ti_thresh]
+    return alive.remove(ss.uids(recent))
+
+
+def make_vaccination(cov0, cov1, start=2025):
+    """Routine HPV vaccination of girls 9-10, beginning `start` (0 before)."""
+    cov = np.interp(YEARS, [HIST, start - 1, start, RAMP1, END_SIM], [0, 0, cov0, cov1, cov1])
+    return hpv.routine_vx(prob=cov, years=YEARS, product='nonavalent',
+                          age_range=(9, 10), name='routine_vx', label='routine_vx')
+
+
+def make_st(screen_cov0, screen_cov1, product, linkage0, linkage1, linkage_fast,
+            treat_coverage, cancer_tx_coverage):
+    """Screen -> triage -> ablation/excision/radiation cascade with ramped coverage.
+
+    v3 requires a unique ``name=`` per intervention (ndict), and the name must
+    differ from the product's module name (treat_num product='ablation' can't
+    be named 'ablation' — use '_program' suffix).
+    """
+    scov = _ramp(screen_cov0, screen_cov1)
     screening = hpv.routine_screening(
-        prob=annual_screen_prob, eligibility=screen_eligible, start_year=start_year,
-        product=product, age_range=age_range, label='screening')
+        prob=_annual_screen_prob(scov), years=YEARS, eligibility=_not_recently_screened,
+        product=product, age_range=[30, 50], name='screening', label='screening')
 
-    screen_positive = lambda sim: sim.get_intervention('screening').outcomes['positive']
-    triage = hpv.routine_triage(
-        start_year=start_year, prob=1.0, annual_prob=False, product='tx_assigner',
-        eligibility=screen_positive, label='triage')
+    pos = lambda sim: ss.uids(sim.interventions['screening'].outcomes['positive'])
+    lcov = _ramp(linkage0, linkage1, y0=2024, y1=2025) if linkage_fast else _ramp(linkage0, linkage1)
+    triage = hpv.routine_triage(prob=lcov, years=YEARS, annual_prob=False,
+                                product='tx_assigner', eligibility=pos,
+                                name='triage', label='triage')
 
-    ablation_eligible = lambda sim: sim.get_intervention('triage').outcomes['ablation']
+    abl_elig = lambda sim: ss.uids(sim.interventions['triage'].outcomes['ablation'])
     ablation = hpv.treat_num(prob=treat_coverage, product='ablation',
-                             eligibility=ablation_eligible, label='ablation')
-
-    excision_eligible = lambda sim: list(set(
-        sim.get_intervention('triage').outcomes['excision'].tolist() +
-        sim.get_intervention('ablation').outcomes['unsuccessful'].tolist()))
+                             eligibility=abl_elig, name='ablation_program', label='ablation')
+    exc_elig = lambda sim: ss.uids(np.unique(np.concatenate([
+        np.asarray(sim.interventions['triage'].outcomes['excision']),
+        np.asarray(sim.interventions['ablation_program'].outcomes['unsuccessful']),
+    ])).astype(int))
     excision = hpv.treat_num(prob=treat_coverage, product='excision',
-                             eligibility=excision_eligible, label='excision')
-
-    radiation_eligible = lambda sim: sim.get_intervention('triage').outcomes['radiation']
-    radiation = hpv.treat_num(prob=treat_coverage / 4, product=hpv.radiation(),
-                              eligibility=radiation_eligible, label='radiation')
+                             eligibility=exc_elig, name='excision_program', label='excision')
+    rad_elig = lambda sim: ss.uids(sim.interventions['triage'].outcomes['radiation'])
+    radiation = hpv.treat_num(prob=cancer_tx_coverage, product=hpv.radiation(),
+                              eligibility=rad_elig, name='radiation_program', label='radiation')
 
     return [screening, triage, ablation, excision, radiation]
 
 
-def make_routine_vx(product='nonavalent', start_year=2018):
-
-    routine_age = (9, 10)
-    eligibility = lambda sim: (sim.people.doses == 0)
-
-    # Baseline vaccination scenarios
-    vx_years = np.arange(start_year, 2100 + 1)
-    scaleup = [0.49, 0.75, 0.80, 0.71, 0.81, 0.90]  # From WHO dashboard
-
-    # Maintain 90%
-    final_cov = 0.9
-    vx_cov = np.concatenate([scaleup+[final_cov]*(len(vx_years)-len(scaleup))])
-
-    routine_vx = hpv.routine_vx(
-        prob=vx_cov,
-        years=vx_years,
-        product=product,
-        age_range=routine_age,
-        eligibility=eligibility,
-        # interpolate=False,
-        # annual_prob=False,
-        label='Routine vx'
-    )
-
-    return [routine_vx]
+def baseline_interventions():
+    """Status quo: resource-limited coverage, VIA screening, modest treatment."""
+    return [make_vaccination(0.80, 0.80)] + make_st(
+        screen_cov0=0.05, screen_cov1=0.05, product='via',
+        linkage0=0.20, linkage1=0.20, linkage_fast=False,
+        treat_coverage=0.50, cancer_tx_coverage=0.40)
 
 
-def run_scenarios(end=2100, seed=1, do_save=True):
-    calib_pars = sc.loadobj('results/tanzania_pars.obj')
-    calib_pars.pop('hiv_pars', None)
-    scenarios = {
-        'No vax': None,
-        '90% vaccination': make_routine_vx(),
-        # 'VIA (low coverage)':        make_st(product='via', screen_coverage=0.15, treat_coverage=0.5),
-        # 'HPV test (high coverage)':  make_st(product='hpv', screen_coverage=0.50, treat_coverage=0.7),
-    }
-    sims = []
-    for name, intvs in scenarios.items():
-        sim = rs.make_sim(calib_pars=calib_pars, interventions=intvs, end=end, seed=seed)
-        sim.label = name
-        sims.append(sim)
-    msim = hpv.MultiSim(sims)
-    msim.run()
+def who_interventions():
+    """WHO 90-70-90: 90% vaccination, 70% screening (HPV-test), 90% treatment."""
+    return [make_vaccination(0.80, 0.90)] + make_st(
+        screen_cov0=0.05, screen_cov1=0.70, product='hpv',
+        linkage0=0.20, linkage1=0.70, linkage_fast=True,
+        treat_coverage=0.90, cancer_tx_coverage=0.90)
+
+
+def run_scenarios(calib_pars=None, end=END_SIM, n_seeds=3, do_save=True):
+    """Run each scenario across `n_seeds` seeds; return {name: MultiSim}.
+
+    Interventions are rebuilt per seed (they bind to a sim on init).
+    If ``calib_pars`` is None, loads from ``results/tanzania_pars.obj``.
+    """
+    if calib_pars is None:
+        calib_pars = sc.loadobj('results/tanzania_pars.obj')
+    builders = {'Baseline': baseline_interventions, 'WHO': who_interventions}
+    msims = sc.objdict()
+    for name, build in builders.items():
+        sims = [rs.make_sim(pars=calib_pars, interventions=build(), stop=end, seed=s)
+                for s in range(n_seeds)]
+        msim = ss.MultiSim(sims=sims)
+        msim.run()
+        msims[name] = msim
     if do_save:
-        sc.saveobj('results/tanzania_scenarios.msim', msim)
-    return msim
-
-
-def plot_scenarios(msim=None, start_year=2006, end_year=2100):
-    """Plot ASR cervical cancer incidence by scenario."""
-    if msim is None:
-        msim = sc.loadobj('results/tanzania_scenarios.msim')
-
-    ut.set_font()
-    fig, ax = pl.subplots(figsize=(8, 6))
-    for sim in msim.sims:
-        res = sim.results['asr_cancer_incidence']
-        years = sim.results['year']
-        inds = (years >= start_year) & (years <= end_year)
-        ax.plot(years[inds], res[inds], label=sim.label)
-
-    ax.set_xlabel('Year')
-    ax.set_ylabel('ASR cervical cancer incidence (per 100,000)')
-    ax.set_title('Tanzania: cervical cancer incidence by vaccination scenario')
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig('figures/tanzania_scenarios.png', dpi=150)
-    return fig
-
-
-def plot_genotype_shares(msim=None, scenario='90% vaccination', start_year=2006, end_year=2100):
-    """Stacked area plot of cancer genotype share over time, for one scenario."""
-    if msim is None:
-        msim = sc.loadobj('results/tanzania_scenarios.msim')
-    sim = [s for s in msim.sims if s.label == scenario][0]
-
-    genmap = sim.pars['genotype_map']
-    dist = np.asarray(sim.results['cancerous_genotype_dist'])
-    years = np.asarray(sim.results['year'])
-    inds = (years >= start_year) & (years <= end_year)
-
-    ut.set_font()
-    fig, ax = pl.subplots(figsize=(8, 6))
-    ax.stackplot(years[inds], dist[:, inds], labels=[genmap[gi] for gi in sorted(genmap)])
-    ax.set_xlabel('Year')
-    ax.set_ylabel('Share of cancers')
-    ax.set_title(f'Tanzania: cancer genotype share over time ({scenario})')
-    ax.legend(loc='upper right')
-    ax.set_ylim(0, 1)
-    fig.tight_layout()
-    fig.savefig('figures/tanzania_genotype_shares.png', dpi=150)
-    return fig
+        sc.saveobj('results/tanzania_scenarios.obj', msims)
+    return msims
 
 
 if __name__ == '__main__':
     T = sc.timer()
-    msim = run_scenarios(end=2100)
-    plot_scenarios(msim)
-    plot_genotype_shares(msim)
+    msims = run_scenarios(end=END_SIM, n_seeds=3)
     T.toc('Done')
