@@ -1,0 +1,12 @@
+year,name,age,age_end,sex,genotype,value,low,high,n,source
+2009,hpv_prevalence,15,60,female,total,0.201,0.188,0.214,3603,"Dartell 2012 PROTECT, Mwanza, HC2 (abstract)"
+2016,hpv_prevalence,25,60,female,total,0.189,0.176,0.203,3416,"Mchome 2021, KCMC/ORCI screening (abstract; year unverified)"
+2009,hsil_prevalence,15,25,female,hivneg,0.008,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2009,hsil_prevalence,25,30,female,hivneg,0.018,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2009,hsil_prevalence,30,35,female,hivneg,0.030,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2009,hsil_prevalence,35,40,female,hivneg,0.022,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2009,hsil_prevalence,40,50,female,hivneg,0.035,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2009,hsil_prevalence,50,60,female,hivneg,0.067,,,,"Hall 2020 Fig 7 from PROTECT (read off figure)"
+2005,via_positivity,25,35,female,total,0.0532,0.0472,0.0599,4811,"Kahesa 2012, ORCI screening 2002-08 (full text)"
+2005,via_positivity,35,45,female,total,0.0594,0.0534,0.0661,5368,"Kahesa 2012, ORCI screening 2002-08 (full text)"
+2005,via_positivity,45,60,female,total,0.0909,0.0823,0.1003,3927,"Kahesa 2012, ORCI screening 2002-08 (full text)"

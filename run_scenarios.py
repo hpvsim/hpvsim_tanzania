@@ -115,20 +115,12 @@ def who_interventions():
         treat_coverage=0.90, cancer_tx_coverage=0.90)
 
 
-def run_scenarios(calib_pars=None, end=END_SIM, n_seeds=3, do_save=True):
-    """Run each scenario across `n_seeds` seeds; return {name: MultiSim}.
-
-    Interventions are rebuilt per seed (they bind to a sim on init).
-    If ``calib_pars`` is None, loads from ``results/tanzania_pars.obj``.
-    """
-    if calib_pars is None:
-        calib_pars = sc.loadobj('results/tanzania_pars.obj')
+def run_scenarios(n_pars=5, n_seeds=1, end=END_SIM, do_save=True):
+    """Run each scenario for the top ``n_pars`` calibrated parameter sets x ``n_seeds`` seeds; return {name: MultiSim}."""
     builders = {'Baseline': baseline_interventions, 'WHO': who_interventions}
     msims = sc.objdict()
     for name, build in builders.items():
-        sims = [rs.make_sim(pars=calib_pars, interventions=build(), stop=end, seed=s)
-                for s in range(n_seeds)]
-        msim = ss.MultiSim(sims=sims)
+        msim = rs.make_sims(n_pars=n_pars, n_seeds=n_seeds, interventions=build, stop=end)
         msim.run()
         msims[name] = msim
     if do_save:

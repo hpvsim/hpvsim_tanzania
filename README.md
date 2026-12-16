@@ -36,25 +36,39 @@ Data and the calibration framework were ported from `hpvsim_1dose`.
 
 ## How to run
 
-```bash
-python run_sim.py                 # single baseline run + plot (local)
+```python
+import run_sim as rs
 
-# Calibration — RUN only on a multi-core VM (edit `to_run` in the file):
-python run_calibration.py         # 'plot_calibration' extracts/plots locally;
-                                  # 'run_calibration' fits (VM only)
+sim = rs.make_sim(use_calib=True)        # the best fit (results/tanzania_pars.json)
+sim.run(); sim.plot()
 
-python run_scenarios.py           # VIA vs HPV-test screen-&-treat comparison
+sim = rs.make_sim(use_calib=2)           # the 3rd-best trial (results/tanzania_pars_top.csv)
+
+msim = rs.make_sims(n_pars=5, n_seeds=2) # the top 5 parameter sets x 2 seeds, as a MultiSim
+msim.run(); msim.plot()
 ```
 
-> **Calibration compute:** the calibration is only fast on multi-core machines. Run the
-> `run_calibration` step on a VM; use the `plot_calibration` step locally to extract the
-> best parameters into `results/tanzania_pars.obj`.
+`make_sims()` passes other arguments to `make_sim()` (e.g. `stop=2100`, `debug=1`); give
+`interventions` as a function returning a list, since each sim needs its own copy.
 
-## Calibration status
+```bash
+python run_calibration.py   # refit (multi-core VM, ~30 min for 2000 trials x 3 runs)
+python run_scenarios.py     # screening/vaccination scenarios over the top parameter sets
+```
 
-The parameter set in `results/tanzania_pars.obj` reproduces the Globocan 2020 ASR target
-(model ≈ 60.7 vs target 62.5 per 100,000) under hpvsim v2.3.0 — see
-`tests/test_baseline.py`.
+## Calibration
+
+Fitted to GLOBOCAN 2024 cervical cancer cases by age (ages 55+ down-weighted), the ASR
+(24.8 per 100,000) and genotype shares in cancers, by Optuna (2000 trials, 3 runs per trial).
+Fitted parameters: `beta`, CIN progression rate (`cin_fn.k`) and cancer probability
+(`cancer_fn.transform_prob`) for HPV16, HPV18 and the others, the onset-to-detection lag,
+and the shape and mean of a gamma CIN duration. `results/tanzania_pars.json` is the best fit,
+taken as the trial whose neighbours score best, so it is not always the first row of
+`results/tanzania_pars_top.csv`, which lists the best 50 trials.
+
+The fit matches cancers by age up to 50-55 and is 20-35% low above that. Model CIN2+
+prevalence (8-11% at 30-60) is above the HSIL prevalence of HIV-negative women in PROTECT
+(2-7%).
 
 ## Testing
 
