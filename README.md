@@ -6,7 +6,7 @@ Tanzania DHS.
 
 ## Install
 
-Python 3.10 or later.
+Python 3.12 or later (Starsim 4 requires it).
 
 ```bash
 git clone https://github.com/hpvsim/hpvsim_tanzania.git
