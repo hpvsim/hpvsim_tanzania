@@ -2,12 +2,14 @@ __pycache__/
 *.pyc
 *.sim
 *.obj
-# Two-tier calibration artifacts (shrunk goes to results/, full to raw_results/)
-!results/tanzania_pars.obj
-!results/tanzania_pars_all.obj
-!results/tanzania_calib.obj
 raw_results/*
 !raw_results/.gitkeep
 figures/*
 !figures/.gitkeep
 .DS_Store
+# Working notes, logs, scratch, and the full trial list (results/tanzania_pars_top.csv is the kept extract)
+docs/
+logs/
+scratch/
+results/tanzania_calib_trials*.csv
+results/tanzania_age_causal*.json

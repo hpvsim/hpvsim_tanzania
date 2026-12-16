@@ -1,4 +1,6 @@
-hpvsim @ git+https://github.com/starsimhub/hpvsim.git@v4  # HPVsim 4.0.0 (not yet on PyPI)
+# HPVsim 4 with the fixes this calibration needs (starsimhub/hpvsim branch combined-tanzania-fixes,
+# under review); switch to hpvsim@v4, then hpvsim>=4.0.1 from PyPI, once they are merged.
+hpvsim @ git+https://github.com/starsimhub/hpvsim.git@combined-tanzania-fixes
 starsim>=4.0.2
 sciris>=3.7
 optuna
@@ -6,3 +8,4 @@ numpy>=1.24
 pandas>=2.0
 matplotlib>=3.7
 pytest>=7.0
+pytest-xdist

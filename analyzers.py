@@ -1,4 +1,4 @@
-"""Custom analyzers for hpvsim_tanzania (ported to ss.Analyzer, v3.2)."""
+"""Custom analyzers for hpvsim_tanzania ."""
 import numpy as np
 import sciris as sc
 import starsim as ss

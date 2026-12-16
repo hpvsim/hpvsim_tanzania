@@ -1,8 +1,8 @@
 """
-Tanzania Baseline vs WHO 90-70-90 scale-up scenarios (hpvsim v3.2).
+Tanzania Baseline vs WHO 90-70-90 scale-up scenarios (HPVsim 4).
 
 Mirrors the hpvsim_nigeria scenario structure:
-  - Routine HPV vaccination of girls 9-10 (begins 2025 ramp).
+  - Routine HPV vaccination of girls aged 9 (begins 2025 ramp).
   - Screening of women 30-50 (VIA- or HPV-test-based).
   - Triage (colposcopy linkage) of screen-positives.
   - Ablation / excision of precancer; radiation as cancer treatment.
@@ -36,67 +36,38 @@ def _annual_screen_prob(cov):
     return 1 - (1 - np.asarray(cov)) ** (1 / ((50 - 30) / 2))
 
 
-def _not_recently_screened(sim, intv_name='screening', gap_years=SCREEN_GAP_YEARS):
-    """UIDs of alive people NOT screened in the last ``gap_years`` years.
-
-    v3 stores screening history on the intervention (``intv.screened`` +
-    ``intv.ti_screened``). Age filter (30-50) is applied by the screening
-    intervention itself via ``age_range``.
-    """
-    alive = sim.people.alive.uids
-    intv = sim.interventions.get(intv_name, None)
-    if intv is None:
-        return alive
-    screened_uids = ss.uids(intv.screened.uids)
-    if not len(screened_uids):
-        return alive
-    dt_year = sim.t.dt_year
-    ti_thresh = sim.ti - int(gap_years / dt_year)
-    ti_arr = np.asarray(intv.ti_screened[screened_uids])
-    recent = np.asarray(screened_uids)[ti_arr > ti_thresh]
-    return alive.remove(ss.uids(recent))
+def _by_year(values):
+    """Coverage as a function of the sim: ``values`` (aligned to YEARS) at the current year"""
+    return lambda sim: float(np.interp(sim.t.now('year'), YEARS, values))
 
 
 def make_vaccination(cov0, cov1, start=2025):
-    """Routine HPV vaccination of girls 9-10, beginning `start` (0 before)."""
+    """Routine nonavalent HPV vaccination of girls aged 9, from ``start``, coverage ramping cov0 -> cov1."""
     cov = np.interp(YEARS, [HIST, start - 1, start, RAMP1, END_SIM], [0, 0, cov0, cov1, cov1])
-    return hpv.routine_vx(prob=cov, years=YEARS, product='nonavalent',
-                          age_range=(9, 10), name='routine_vx', label='routine_vx')
+    girls = ss.person.female & (ss.person.age >= 9) & (ss.person.age < 10)
+    routine_vx = ss.vaccinate(hpv.vx('nonavalent'), who=girls, coverage=_by_year(cov), start=start, name='routine_vx')
+    return routine_vx
 
 
 def make_st(screen_cov0, screen_cov1, product, linkage0, linkage1, linkage_fast,
             treat_coverage, cancer_tx_coverage):
     """Screen -> triage -> ablation/excision/radiation cascade with ramped coverage.
 
-    v3 requires a unique ``name=`` per intervention (ndict), and the name must
-    differ from the product's module name (treat_num product='ablation' can't
-    be named 'ablation' — use '_program' suffix).
+    Women 30-49 are screened in yearly rounds, skipping those screened in the last
+    SCREEN_GAP_YEARS; screen-positives are triaged (``tx_assigner``) to ablation,
+    excision or radiation; failed ablations go on to excision.
     """
-    scov = _ramp(screen_cov0, screen_cov1)
-    screening = hpv.routine_screening(
-        prob=_annual_screen_prob(scov), years=YEARS, eligibility=_not_recently_screened,
-        product=product, age_range=[30, 50], name='screening', label='screening')
-
-    pos = lambda sim: ss.uids(sim.interventions['screening'].outcomes['positive'])
+    women = ss.person.female & (ss.person.age >= 30) & (ss.person.age < 50)
+    screening = ss.screen(hpv.dx(product), who=women, when=ss.schedule(every=ss.years(1), start=HIST),
+                          coverage=_by_year(_annual_screen_prob(_ramp(screen_cov0, screen_cov1))),
+                          skip_reached_within=ss.years(SCREEN_GAP_YEARS), name='screening')
     lcov = _ramp(linkage0, linkage1, y0=2024, y1=2025) if linkage_fast else _ramp(linkage0, linkage1)
-    triage = hpv.routine_triage(prob=lcov, years=YEARS, annual_prob=False,
-                                product='tx_assigner', eligibility=pos,
-                                name='triage', label='triage')
-
-    abl_elig = lambda sim: ss.uids(sim.interventions['triage'].outcomes['ablation'])
-    ablation = hpv.treat_num(prob=treat_coverage, product='ablation',
-                             eligibility=abl_elig, name='ablation_program', label='ablation')
-    exc_elig = lambda sim: ss.uids(np.unique(np.concatenate([
-        np.asarray(sim.interventions['triage'].outcomes['excision']),
-        np.asarray(sim.interventions['ablation_program'].outcomes['unsuccessful']),
-    ])).astype(int))
-    excision = hpv.treat_num(prob=treat_coverage, product='excision',
-                             eligibility=exc_elig, name='excision_program', label='excision')
-    rad_elig = lambda sim: ss.uids(sim.interventions['triage'].outcomes['radiation'])
-    radiation = hpv.treat_num(prob=cancer_tx_coverage, product=hpv.radiation(),
-                              eligibility=rad_elig, name='radiation_program', label='radiation')
-
-    return [screening, triage, ablation, excision, radiation]
+    triage = ss.screen(hpv.dx('tx_assigner'), when=screening.positive, coverage=_by_year(lcov), name='triage')
+    ablation = ss.treat(hpv.tx('ablation'), who=hpv.no_cancer, when=triage.ablation, coverage=treat_coverage, name='ablation')
+    excision = ss.treat(hpv.tx('excision'), who=hpv.no_cancer, when=triage.excision, coverage=treat_coverage, name='excision')
+    excision_after_ablation = ss.treat(hpv.tx('excision'), who=hpv.no_cancer, when=ablation.failed, coverage=treat_coverage, name='excision_after_ablation')
+    radiation = ss.treat(hpv.radiation(), who=hpv.has_cancer, when=triage.radiation, coverage=cancer_tx_coverage, name='radiation')
+    return [screening, triage, ablation, excision, excision_after_ablation, radiation]
 
 
 def baseline_interventions():
@@ -115,12 +86,14 @@ def who_interventions():
         treat_coverage=0.90, cancer_tx_coverage=0.90)
 
 
-def run_scenarios(n_pars=5, n_seeds=1, end=END_SIM, do_save=True):
-    """Run each scenario for the top ``n_pars`` calibrated parameter sets x ``n_seeds`` seeds; return {name: MultiSim}."""
+def run_scenarios(n_pars=5, n_seeds=1, end=END_SIM, do_save=True, **kwargs):
+    """Run each scenario for the top ``n_pars`` calibrated parameter sets x ``n_seeds`` seeds; return {name: MultiSim}.
+
+    kwargs go to run_sim.make_sims(), e.g. ``debug=1``."""
     builders = {'Baseline': baseline_interventions, 'WHO': who_interventions}
     msims = sc.objdict()
     for name, build in builders.items():
-        msim = rs.make_sims(n_pars=n_pars, n_seeds=n_seeds, interventions=build, stop=end)
+        msim = rs.make_sims(n_pars=n_pars, n_seeds=n_seeds, interventions=build, stop=end, **kwargs)
         msim.run()
         msims[name] = msim
     if do_save:
@@ -130,5 +103,5 @@ def run_scenarios(n_pars=5, n_seeds=1, end=END_SIM, do_save=True):
 
 if __name__ == '__main__':
     T = sc.timer()
-    msims = run_scenarios(end=END_SIM, n_seeds=3)
+    msims = run_scenarios()
     T.toc('Done')
