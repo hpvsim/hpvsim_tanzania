@@ -44,6 +44,7 @@ that returns a list, since each sim needs its own copies.
 ```bash
 python run_scenarios.py     # Baseline vs WHO 90-70-90, over the top 5 parameter sets
 python plot_scenarios.py    # the same, plus the ASR figure (figures/tanzania_scenarios_asr.png)
+python plot_prevalence.py   # HPV prevalence by age with no vaccination, to 2100 (figures/tanzania_prevalence_by_age.png; ~3 min)
 python run_calibration.py   # refit: multi-core VM only (~30 min with 150 workers for 2000 trials x 3 runs)
 python fit_network.py       # refit the sexual network to the DHS (before recalibrating)
 ```
@@ -56,6 +57,7 @@ python fit_network.py       # refit the sexual network to the DHS (before recali
 | `run_calibration.py` | The calibration (`sim.fit()` with Optuna): targets, weights, parameter bounds, and `plot_calib()`, which reruns the top trials and draws `figures/tanzania_calib.png`. |
 | `fit_network.py` | Fits the sexual network's layer probabilities and casual partnership duration to the DHS; writes `results/network_fit.json`. Its values are copied into `run_sim.py`. |
 | `run_scenarios.py`, `plot_scenarios.py` | Baseline (status quo) vs WHO 90-70-90 vaccination and screen-and-treat scenarios, to 2100. |
+| `plot_prevalence.py` | HPV prevalence in women by age, 1980-2100, with no vaccination: ages 25-60 crude and age-standardised, to separate population ageing from changes within age groups. |
 | `analyzers.py` | `cohort_cancers` (cancers in a birth cohort) and `dhs_behaviour` (model equivalents of the DHS indicators, for `fit_network.py`). |
 | `utils.py` | Plotting font. |
 | `results/tanzania_pars.json` | The best-fit parameter values. |
